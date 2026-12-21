@@ -1,6 +1,9 @@
 ---
 name: merge
-description: Land the current branch — or a whole stack of branches, bottom-up. Verify every branch is pushed and in sync with origin and that the local stack matches the upstream stack, find or create each branch's GitHub PR, verify each branch already has a plans/<branch>.md recording its changes and decisions (written by /change and /push, never by this skill), run the repo's validation/acceptance checks plus each PR's CI, then squash-merge bottom-up (one commit per PR on main), retargeting each stacked PR to main *before* its parent lands (afterwards is too late — GitHub permanently closes a PR whose base branch is deleted). Use when the user says "/merge", "merge this branch", "land this PR", "merge the stack", or "ship it".
+description: Land the current branch — or a whole stack of branches, bottom-up. Verify every branch is pushed and in sync with origin and that the local stack matches the upstream stack, find or create each branch's GitHub PR, verify each branch already has a plans/<branch>.md recording its changes and decisions (written by /change and /push, never by this skill), run the repo's validation/acceptance checks plus each PR's CI, then squash-merge bottom-up (one commit per PR on main), retargeting each stacked PR to main *before* its parent lands (afterwards is too late — GitHub permanently closes a PR whose base branch is deleted). Use when the user says "/merge", "merge this branch", "land this PR", "merge the stack", or "ship it". Runs in a Sonnet subtask.
+context: fork
+agent: general-purpose
+model: sonnet
 ---
 
 # Merge the current branch, or a stack, via GitHub PRs
@@ -16,6 +19,15 @@ they land in ancestry order — with each stacked PR retargeted to `main` **befo
 parent merges, never after. Merging a parent with `--delete-branch` deletes the base
 branch of the PR above it, and GitHub permanently closes any PR whose base disappears.
 See 8a.
+
+This skill runs in a forked Sonnet subtask; the result goes back to the main session.
+You can't see the conversation or ask the user anything. Wherever a step needs the user
+to confirm, choose or fix something, **stop there** and end with the step 10 report: what
+has landed, what stopped it, and the question to answer. The user then re-runs `/merge`.
+Never assume the answer. Do not spawn another agent.
+
+If the working directory isn't inside a git repo, use the repo path given in the option
+string. If there is none, stop and ask for it; never guess which repo was meant.
 
 The text following the `/merge` invocation, if any, is an **option string** — see
 "Options" at the end. A bare `/merge` uses the defaults.
@@ -54,8 +66,8 @@ deep is caught while the tree is still untouched.
    A clean tree is also a hard prerequisite for the rest of this skill, which checks
    out each branch in turn to validate it.
 
-3. **Discover the stack and fix its order.** Same detection model as the `push` and
-   `rebase` skills, so all three agree on what the stack is.
+3. **Discover the stack and fix its order.** Same detection model as the `push`
+   skill, so both agree on what the stack is.
    ```bash
    git fetch origin --prune
    git for-each-ref --format='%(refname:short)' refs/heads
@@ -75,8 +87,8 @@ deep is caught while the tree is still untouched.
 
    **Branches above `CUR` are not landed by default.** They are still being built on;
    merging them because they happen to sit on top would ship unfinished work. List
-   them in the final report as left behind, and note they will need `/rebase` onto
-   the new `main` once the stack lands. (`/merge all` includes them — see Options.)
+   them in the final report as left behind, and note they will need `/git_merge_main` (merge the new `main`
+   in) once the stack lands. (`/merge all` includes them — see Options.)
 
    If the ancestry forks — two below-branches where neither is an ancestor of the
    other — the "stack" is a tree and there is no single bottom-up order. **Stop and
@@ -94,7 +106,7 @@ deep is caught while the tree is still untouched.
    - **Ahead only** → fast-forward the remote: `git push -u origin <B>`. If the push
      is rejected, **stop and report** — never `--force` or `--force-with-lease`.
    - **Behind, or behind *and* ahead** → local and remote have diverged. **Stop and
-     report** which branch; let the user reconcile (e.g. `/rebase`, or pull). Do not
+     report** which branch; let the user reconcile (e.g. pull, or `/git_merge_main`). Do not
      merge a PR whose head you have not seen.
    - **In sync** → continue.
 
@@ -111,7 +123,8 @@ deep is caught while the tree is still untouched.
    ```
    If any pair fails, the remote branches are not stacked the way the local ones are
    — typically because one branch was force-pushed or rebased without the ones above
-   it. **Stop and report** the pair that broke, and hand off to `/rebase`.
+   it. **Stop and report** the pair that broke; the user reconciles it, usually by
+   merging the parent into the branch above it.
 
    Also confirm each branch's *own* commits are what you expect — the commits `B`
    adds over its parent:
@@ -290,10 +303,10 @@ deep is caught while the tree is still untouched.
    after validation — **stop and report** rather than merging a commit that was
    never checked.
    - `mergeable: CONFLICTING` (or `mergeStateStatus: DIRTY`) → conflicts with the
-     base. **Stop and report**; tell the user to `/rebase`. Never resolve conflicts as
+     base. **Stop and report**; tell the user to `/git_merge_main`. Never resolve conflicts as
      part of a merge action.
    - `mergeStateStatus: BEHIND` → the base moved and the repo requires the branch be
-     up to date. **Stop and report**, suggesting `/rebase` (then re-run `/merge`, so
+     up to date. **Stop and report**, suggesting `/git_merge_main` (then re-run `/merge`, so
      the checks run against what actually lands).
    - `BLOCKED` → a protection rule is unsatisfied (missing review, required check not
      run). **Stop and report** which one. Do not bypass it.
@@ -336,7 +349,7 @@ deep is caught while the tree is still untouched.
 
    **If a merge fails part-way through the stack**, stop immediately and report
    precisely which branches landed, which did not, and that the remainder now sits on
-   an older `main` and needs `/rebase` before `/merge` can be re-run. Do not attempt
+   an older `main` and needs `/git_merge_main` before `/merge` can be re-run. Do not attempt
    to continue past a failure — every branch above it is now built on a base that no
    longer matches.
 
@@ -399,7 +412,7 @@ The text after `/merge` selects the merge method and adjusts scope:
   the one the next branch is built on. The next PR, retargeted to `main`, then
   re-contains its parent's changes and will usually conflict. So for a multi-branch
   stack under the default: merge **only the bottom-most** branch, then stop and tell
-  the user to `/rebase` the remainder onto the new `main` and re-run `/merge` —
+  the user to `/git_merge_main` on the next branch (merging the new `main` in) and re-run `/merge` —
   landing an N-branch stack takes N rounds.
 
   `/merge merge` is the escape hatch when a stack should land in one pass: a merge
@@ -440,8 +453,8 @@ ask), not as a flag to pass through to `gh`.
   reachability test unable to see the work as landed. Nowhere else.
 - Never push `main` directly; it advances only through the merges in step 8 and the
   fast-forwards in 8d/9. This matches the `push` skill, which refuses `main`.
-- This skill does not rebase. If a PR is behind, conflicting, or the remote stack has
-  drifted out of order, it stops and hands off to `/rebase`, so the validation in
+- This skill does not rebase or merge `main` in. If a PR is behind, conflicting, or the remote stack has
+  drifted out of order, it stops and hands off to `/git_merge_main`, so the validation in
   step 7 always reflects the code that actually lands.
 - Companion skills: `/change` starts the branch, `/push` publishes it (stack-aware),
-  `/rebase` keeps it current (stack-aware), `/merge` lands it (stack-aware).
+  `/git_merge_main` keeps it current by merging `main` in (never a rebase), `/merge` lands it (stack-aware).

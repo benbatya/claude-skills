@@ -1,11 +1,11 @@
 ---
 name: change
-description: Start a fresh change from the latest main. Switch to main, fast-forward it to the upstream remote, create a new branch named YYMMDD_<description> derived from the request, seed a plans/<branch_name>.md capturing the intended change, then begin the work (propose a plan or author code) from the prompt that followed the invocation. Use when the user says "/change ...", "start a new change", "begin new work", or wants to kick off a task on a clean branch off main.
+description: Start a fresh change from the latest main. Commit any uncommitted work on the current branch, switch to main, fast-forward it to the upstream remote, create a new branch named YYMMDD_<description> derived from the request, seed a plans/<branch_name>.md capturing the intended change, then begin the work in a subtask (clarifying questions first, then generation) from the prompt that followed the invocation. Use when the user says "/change ...", "start a new change", "begin new work", or wants to kick off a task on a clean branch off main.
 ---
 
 # Start a new change on a fresh branch off the latest main
 
-Prepare a clean starting point for a new piece of work: get onto an up-to-date
+Prepare a clean starting point for a new piece of work: commit leftover work, get onto an up-to-date
 `main`, cut a dated feature branch for it, then start the actual task described
 in the prompt.
 
@@ -22,15 +22,28 @@ the final step.
    If it returns `HEAD`, the repo is in a detached-HEAD state — stop and tell the
    user; do not cut a branch from a detached HEAD.
 
-2. Guard against a dirty working tree. Check only tracked, uncommitted changes
-   (untracked files do not interfere with a fetch or checkout):
+2. Commit any uncommitted work on the current branch, so nothing is lost or
+   silently carried onto the new branch. Check tracked changes **and** untracked
+   files (an untracked file would otherwise follow you onto the new branch):
    ```bash
-   git status --porcelain --untracked-files=no
+   git status --porcelain
    ```
-   If this prints anything, there are uncommitted tracked changes. **Stop and
-   report** — ask the user to commit or stash first. Do **not** auto-stash,
-   discard, `git checkout -- .`, or silently carry the changes onto the new
-   branch.
+   If this prints nothing, continue. Otherwise:
+   - **If the current branch is `main`, stop and report.** Never commit to `main`;
+     ask the user where the work belongs.
+   - Look at the list before staging. Leave out anything that looks like a secret
+     or local-only state (`.env*`, credentials/keys, `*.local.json`, large build
+     outputs) and tell the user which files were left out and why.
+   - Stage the rest by explicit path (not a blind `git add -A`) and commit on the
+     current branch, with a message that summarises what the changes are (read
+     the diff — not a generic "WIP"), plus this environment's trailer.
+   - Do **not** push it; `/push` does that. Do **not** stash, discard or
+     `git checkout -- .`.
+   - If files were left out, they are still in the working tree; if any of them is
+     **tracked**, stop and report, since the checkout in step 4 could carry or
+     refuse them.
+
+   Mention the commit (branch, hash, one-line summary) in the step 8 confirmation.
 
 3. Pick the upstream remote and fetch it. Prefer an `upstream` remote if one
    exists, otherwise `origin`:
@@ -100,24 +113,45 @@ the final step.
    If the change prompt was too thin to say anything useful, write the prompt itself
    and an explicit "approach not yet decided" rather than inventing a design.
 
-8. Confirm the setup briefly: the remote used, `main`'s new position, the new branch
-   name, and the plan file created.
+8. Confirm the setup briefly: any commit made in step 2, the remote used, `main`'s
+   new position, the new branch name, and the plan file created.
 
-9. **Begin the work.** Now act on the change prompt that followed `/change`:
-   - For a non-trivial or ambiguous change, propose a plan first and check it
-     with the user before writing code.
-   - For a small, well-specified change, author the code directly.
+9. **Begin the work — in a subtask.** Hand the change prompt to a subagent (Agent
+   tool, `subagent_type: "fork"` so it inherits this conversation's context; if
+   fork is unavailable, a general-purpose agent with a self-contained brief: repo
+   path, branch name, plan file path, the change prompt, and relevant earlier
+   decisions). The main session stays the user's point of contact; the subagent
+   does the thinking and the writing.
 
-   Follow the user's stated preferences about planning vs. implementing, and this
-   repo's conventions (e.g. its build/test workflow) once you start coding.
+   **a. Clarify (subtask).** The subagent reads what it needs, then returns either:
+   - a proposed plan plus the **clarifying questions** whose answers would change
+     the design (for a non-trivial or ambiguous change). It writes nothing yet; or
+   - "no questions" with a short plan (for a small, well-specified change).
+
+   **b. Ask (main session).** Relay the plan and questions to the user (use
+   AskUserQuestion when the questions have clear options). Wait for answers. Skip
+   this when the subagent had no questions.
+
+   **c. Generate (subtask).** Send the answers back to the **same** subagent
+   (SendMessage with its id/name, so it keeps its context) and have it author the
+   code or docs, following the user's stated preferences and this repo's
+   conventions (build/test workflow, doc style). It may update
+   `plans/<branch_name>.md` to reflect decisions, but it does **not** commit or
+   push.
+
+   **d. Report (main session).** When it finishes, check the result yourself
+   (`git status`, skim the diff, run the repo's checks if any) and relay a concise
+   summary of what changed and anything left open. Never present the subagent's
+   report as verified without that check.
 
 ## Notes
 
 - Never force-push, `git reset --hard`, `git checkout -- .`, auto-stash, or
   discard uncommitted work.
 - Never force the fast-forward: if `main` has diverged, stop and report.
-- This skill commits exactly one thing: the seed plan file in step 7. It does not
-  commit your code, push, or open a PR — it only prepares the
-  branch and starts the work. Committing/pushing are separate, explicit actions.
+- This skill commits at most two things: the previous branch's leftover work
+  (step 2, on that branch) and the seed plan file (step 7). It does not commit
+  the new work, push, or open a PR — it only prepares the branch and starts the
+  work. Committing/pushing the new work are separate, explicit actions.
 - Branch names use underscores throughout (`YYMMDD_snake_case`), matching the
   requested format.
