@@ -6,7 +6,7 @@ description: Create or update the branch's plans/<branch_name>.md with the chang
 # Push the current branch (stack-aware)
 
 This skill runs in two parts. The **main session** collects what this conversation
-decided, because a subtask can't see the conversation. A **Sonnet subtask** then
+decided, because a subtask can't be relied on to see it. A **Sonnet subtask** then
 updates the plan file, commits and pushes.
 
 Push the checked-out git branch to the `origin` remote. Before pushing, bring the
@@ -98,7 +98,7 @@ says to stop or ask, end with a report that gives the reason and the question.
    outgrew the seeded intent, **correct the file** rather than appending to it; a
    plan that still describes an abandoned approach will be read as current.
    Include the decisions listed in your brief: they come from the conversation, which
-   you can't see. Record anything marked as unconfirmed as open, never as decided. If
+   you may not see. Record anything marked as unconfirmed as open, never as decided. If
    the brief contradicts the commits, report the mismatch. Do not invent
    a rationale — if something's reasoning is genuinely unknown, say so.
 

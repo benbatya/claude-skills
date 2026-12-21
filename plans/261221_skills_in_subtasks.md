@@ -27,9 +27,10 @@ heavy work in subtasks, and replace /rebase with a merge-based skill.
 
 ## Decisions and reasons
 
-- /push used to run wholly in a forked subtask (`context: fork`), which, as far as we
-  know, starts without the conversation, so it could not record decisions made there.
-  Example: a previous push probably missed two late items in a plan file.
+- /push used to run wholly in a forked subtask (`context: fork`). A subtask can't be
+  relied on to see the whole conversation: a forked /merge run quoted part of it, but how
+  much it gets hasn't been checked. So the main session now passes the decisions on.
+  Example: a previous push missed two late items in a plan file, possibly for this reason.
 - /push spawns a general-purpose agent rather than a fork, because a fork always runs
   on the parent's model.
 - All uncommitted work except synced/ goes on this branch and is pushed.
@@ -38,9 +39,11 @@ heavy work in subtasks, and replace /rebase with a merge-based skill.
 
 - The YAML headers of push and merge parsed successfully.
 - This push is the first real run of the new /push.
-- The new /merge has not been run.
+- The new /merge has run once, on this repo. It stopped correctly at uncommitted changes
+  and landed nothing. It has not completed a merge yet.
 
 ## Open (not confirmed)
 
 - Whether /merge should stay on Sonnet or use the main session's model.
-- How to keep synced/ out of git permanently (for example a .gitignore).
+- Whether to add a .gitignore for synced/. For now it is ignored on one machine only,
+  through .git/info/exclude.
