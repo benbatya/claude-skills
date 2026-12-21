@@ -1,10 +1,13 @@
 ---
 name: push
-description: Create or update the branch's plans/<branch_name>.md with the changes and decisions it made, commit any uncommitted work, then push the branch to origin, setting upstream tracking if it is not yet configured. Never pushes the main branch. If the current branch is part of a stack of local branches, push every branch in the stack, skipping any that has already landed in main. Use when the user asks to push the current branch, "push this branch", "push my work", or "push the stack".
-model: sonnet
+description: Create or update the branch's plans/<branch_name>.md with the changes and decisions it made, commit any uncommitted work, then push the branch to origin, setting upstream tracking if it is not yet configured. Never pushes the main branch. If the current branch is part of a stack of local branches, push every branch in the stack, skipping any that has already landed in main. Use when the user asks to push the current branch, "push this branch", "push my work", or "push the stack". The main session collects the conversation's decisions, then a Sonnet subtask does the work.
 ---
 
 # Push the current branch (stack-aware)
+
+This skill runs in two parts. The **main session** collects what this conversation
+decided, because a subtask can't be relied on to see it. A **Sonnet subtask** then
+updates the plan file, commits and pushes.
 
 Push the checked-out git branch to the `origin` remote. Before pushing, bring the
 branch's `plans/<branch_name>.md` up to date with the changes and decisions it has
@@ -14,14 +17,54 @@ the branch's reasoning is recorded. If the current branch is part of a **stack**
 chain of local branches each built on the one below it), push every branch in the
 stack so all their remotes advance together.
 
-## Steps
+## Steps (main session)
+
+1. **Collect the decisions.** From this conversation, list what the branch's plan file
+   should record but the commits may not show:
+   - decisions the user made, and alternatives considered and rejected, with reasons;
+   - bugs found and their root causes;
+   - how the work was verified, and what was not verified;
+   - open questions, and suggestions the user has **not** confirmed.
+
+   Keep the last group separate, so a suggestion is never recorded as a decision. Only
+   include what belongs to the current branch, and never include secrets. If there is
+   nothing to add, say "none". Do not read the diff or edit files here; the subtask
+   does that.
+
+2. **Spawn the subtask on the latest Sonnet.** Use the Agent tool with
+   `subagent_type: "general-purpose"` and `model: "sonnet"`. Do **not** use
+   `subagent_type: "fork"`: a fork always runs on the parent's model. Give it a
+   self-contained brief:
+   - the absolute path of the repo and the name of the checked-out branch;
+   - the decisions from step 1;
+   - any commit trailer this environment mandates;
+   - any instructions the user gave with `/push`;
+   - the absolute path of this `SKILL.md`, telling it to read the file, follow
+     **Subtask steps** and **Notes** only, and not spawn another agent.
+
+3. **Check and report** when it finishes. Verify in the repo before relaying:
+   ```bash
+   git status -sb
+   git log --oneline -3
+   git rev-list --left-right --count origin/<CUR>...<CUR>    # 0 0 when pushed
+   ```
+   Check that the plan file records the decisions from step 1. If one is missing or
+   wrong, send the correction to the same subtask (SendMessage). Then relay its report.
+   If it stopped (rejected push, failed hook, `main` checked out), ask the user how to
+   proceed; do not work around it.
+
+## Subtask steps
+
+Run these in the repo named in your brief. You can't ask the user anything: where a step
+says to stop or ask, end with a report that gives the reason and the question.
 
 1. Determine the current branch:
    ```bash
    git rev-parse --abbrev-ref HEAD
    ```
    If this returns `HEAD`, the repo is in a detached-HEAD state — stop and tell
-   the user there is no branch to push (and nothing to commit onto).
+   the user there is no branch to push (and nothing to commit onto). If it isn't the
+   branch named in your brief, stop and report that too.
 
    **If the current branch is `main`, stop and report** — this skill never
    pushes `main` to the remote. Do not commit or push anything; `main` advances
@@ -54,7 +97,9 @@ stack so all their remotes advance together.
    diff already records what changed and cannot record why. Where the branch
    outgrew the seeded intent, **correct the file** rather than appending to it; a
    plan that still describes an abandoned approach will be read as current.
-   Include what the conversation established but the commits do not. Do not invent
+   Include the decisions listed in your brief: they come from the conversation, which
+   you may not see. Record anything marked as unconfirmed as open, never as decided. If
+   the brief contradicts the commits, report the mismatch. Do not invent
    a rationale — if something's reasoning is genuinely unknown, say so.
 
    Write the plan for **`CUR` only**, never for other branches in the stack: this
@@ -132,7 +177,7 @@ stack so all their remotes advance together.
    **If any push is rejected** (e.g. the remote is ahead — a non-fast-forward),
    **stop immediately**: report which branch was rejected, do not push the
    remaining branches, and ask the user how they want to proceed (e.g.
-   pull/rebase that branch first). Never add `--force` or `--force-with-lease` to
+   pull, or `/git_merge_main` on that branch first). Never add `--force` or `--force-with-lease` to
    get past a rejection.
 
 5. Report the result: the plan-file update and the commit made in step 2 (if any),
@@ -153,11 +198,9 @@ stack so all their remotes advance together.
 - Do not force-push. If a push is rejected because the remote is ahead, report the
   rejection and ask how the user wants to proceed — never add `--force` or
   `--force-with-lease` on your own.
-- The stack-detection model here is the one the `rebase` and `merge` skills use,
-  so all three agree on which branches make up the stack. The already-landed drop
-  in step 3 is shared with `merge` (which must not open a PR for a branch with no
-  commits of its own); `rebase` does not need it, since replaying a landed branch
-  onto `main` is a no-op.
+- The stack-detection model here is the one the `merge` skill uses, so both agree
+  on which branches make up the stack. The already-landed drop in step 3 is shared
+  with `merge` (which must not open a PR for a branch with no commits of its own).
 - Pushing by branch name (`git push -u origin <B>`) avoids any `checkout` dance —
   the working tree is never touched by the push and `CUR` stays checked out
   throughout.
