@@ -116,12 +116,15 @@ the final step.
 8. Confirm the setup briefly: any commit made in step 2, the remote used, `main`'s
    new position, the new branch name, and the plan file created.
 
-9. **Begin the work — in a subtask.** Hand the change prompt to a subagent (Agent
-   tool, `subagent_type: "fork"` so it inherits this conversation's context; if
-   fork is unavailable, a general-purpose agent with a self-contained brief: repo
-   path, branch name, plan file path, the change prompt, and relevant earlier
-   decisions). The main session stays the user's point of contact; the subagent
-   does the thinking and the writing.
+9. **Begin the work.** For a sizeable change (several files, or code to read before a
+   plan can be proposed), hand the change prompt to a subagent so the main session
+   stays the user's point of contact (Agent tool, `subagent_type: "fork"` so it
+   inherits this conversation's context; if fork is unavailable, a general-purpose
+   agent with a self-contained brief: repo path, branch name, plan file path, the
+   change prompt, and relevant earlier decisions). For a small, well-specified change
+   you can finish in a handful of tool calls, do steps a–d yourself without the
+   hand-offs: a subagent re-reads what it needs and reports back, which costs more
+   than such a change.
 
    **a. Clarify (subtask).** The subagent reads what it needs, then returns either:
    - a proposed plan plus the **clarifying questions** whose answers would change

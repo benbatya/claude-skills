@@ -430,8 +430,9 @@ The text after `/merge` selects the merge method and adjusts scope:
   detection. If its head branch is not checked out, `gh pr checkout 12` first (which
   requires a clean tree per step 2).
 
-If the option string is anything else, treat it as intent to describe the merge (or
-ask), not as a flag to pass through to `gh`.
+If the option string is anything else, treat it as a description of the merge you are
+meant to do, not as a flag to pass through to `gh`. If its meaning is unclear, stop and
+give the question in the step 10 report.
 
 ## Notes
 
