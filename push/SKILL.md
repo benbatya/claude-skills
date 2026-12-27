@@ -113,10 +113,13 @@ says to stop or ask, end with a report that gives the reason and the question.
    git status --porcelain
    ```
    If it prints nothing, there is nothing to commit — skip to step 3. Otherwise
-   there are uncommitted changes (staged, unstaged, and/or untracked files);
-   stage and commit them all to the **current** branch before pushing:
+   there are uncommitted changes (staged, unstaged, and/or untracked files).
+   Look at the list before staging. Leave out anything that looks like a secret
+   or local-only state (`.env*`, credentials/keys, `*.local.json`, large build
+   outputs), and name each file left out, and why, in the step 5 report. Stage
+   the rest by explicit path and commit to the **current** branch:
    ```bash
-   git add -A
+   git add -- <path> ...
    git commit -m "<message>"
    ```
    Write a concise message summarizing the change — inspect `git diff --cached
@@ -124,10 +127,6 @@ says to stop or ask, end with a report that gives the reason and the question.
    trailer this environment requires (e.g. the mandated `Co-Authored-By:` line).
    Do **not** switch branches. If a pre-commit hook rejects the commit, **stop
    and report**; never `--no-verify` around it.
-
-   Note: `git add -A` stages everything in the working tree, including untracked
-   files. If the user wants only some changes committed, they should stage or
-   commit selectively themselves before invoking this skill.
 
 3. **Detect the stack.** Determine whether the current branch (call it `CUR`) is
    part of a stack of local branches and, if so, the order from `main` upward.
@@ -192,9 +191,8 @@ says to stop or ask, end with a report that gives the reason and the question.
   step 1 without committing or pushing, and `main` is skipped if it ever shows up
   in the stack. `main` should advance through merges/PRs, not a direct push.
 - This skill updates `plans/<CUR>.md` and commits any pending changes to the
-  current branch before pushing (step 2), staging everything with `git add -A`.
-  Make sure the working tree holds only what you want committed — stage or commit
-  selectively yourself first if not.
+  current branch before pushing (step 2). It stages them by path and leaves out
+  files that look like secrets or local-only state, naming them in its report.
 - Do not force-push. If a push is rejected because the remote is ahead, report the
   rejection and ask how the user wants to proceed — never add `--force` or
   `--force-with-lease` on your own.
